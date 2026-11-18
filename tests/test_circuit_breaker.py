@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 
 from agent.circuit_breaker import CircuitBreaker
 from agent.error_handler import _classify_error
@@ -99,6 +100,13 @@ class TestCircuitBreaker(unittest.TestCase):
             CircuitBreaker(failure_threshold=0)
         with self.assertRaises(ValueError):
             CircuitBreaker(reset_timeout_s=-1)
+
+    def test_default_timeout_matches_architecture_spec(self):
+        with patch("agent.circuit_breaker.os.getenv", side_effect=lambda _key, default: default):
+            breaker = CircuitBreaker()
+
+        self.assertEqual(breaker.reset_timeout_s, 300.0)
+        self.assertEqual(breaker.probe_timeout_s, 300.0)
 
     def test_error_classification_handles_http_and_invalid_params(self):
         self.assertEqual(_classify_error(TypeError("unexpected keyword argument 'foo'")), ("invalid_params", False))

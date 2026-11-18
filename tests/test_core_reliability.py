@@ -1,13 +1,16 @@
+import random
+
 from agent import core
 from agent.circuit_breaker import CircuitBreaker
-from agent.parser import ReActStep
+from agent.error_handler import FailureInjector
+from agent.parser import ReActStep, ResearchPlan, VerificationResult
 from memory.context_manager import ContextManager
 from memory.episodic import _compute_tool_performance
 
 
 class _ContextManager(ContextManager):
-    def __init__(self):
-        self.session_id = "test"
+    def __init__(self, session_id="test"):
+        self.session_id = session_id
 
     def update(self, state: dict) -> dict[str, int]:
         del state
@@ -173,3 +176,126 @@ def test_core_retry_attempts_respect_global_tool_budget(monkeypatch):
     assert "[DATA UNAVAILABLE]" in report["final_report"]
     assert report["confidence_scores"]["overall"] == 0.0
     assert report["confidence_scores"]["data_availability"] == 0.0
+
+
+def test_full_agent_recovers_under_seeded_tool_failures(monkeypatch):
+    plan = ResearchPlan(
+        plan_id="failure-injection",
+        query_summary="Find recent MSFT news",
+        query_type="factual",
+        companies=["MSFT"],
+        estimated_tool_calls=1,
+        steps=[{
+            "step_id": 1,
+            "description": "Search recent news",
+            "tool": "web_search",
+            "params": {"query": "MSFT news", "num_results": 5},
+            "depends_on": [],
+            "fallback_if_fails": "news_sentiment",
+            "optional": False,
+        }],
+        raw="test",
+    )
+    react_step = ReActStep(
+        thought="Search recent news",
+        tool_name="web_search",
+        tool_params={"query": "MSFT news", "num_results": 5},
+        observation="",
+        decision="step_complete",
+        raw="test",
+    )
+    verification = VerificationResult(
+        hallucination_count=0,
+        unsupported_claims=[],
+        verified_claims_count=1,
+        confidence_score=0.9,
+        raw="test",
+    )
+
+    class _EpisodicMemory:
+        def get_summary(self, _query_type):
+            return ""
+
+        def log_session(self, _state):
+            pass
+
+    primary_injector = FailureInjector(failure_rate=0.5, failure_type="network")
+    fallback_injector = FailureInjector(failure_rate=0.5, failure_type="network")
+
+    def web_search(**_params):
+        return {"results": [{"title": "MSFT news"}]}
+
+    def news_fallback(**_params):
+        return {"articles": [{"title": "MSFT news"}]}
+
+    monkeypatch.setattr(core, "build_planner_prompt", lambda *_: "")
+    monkeypatch.setattr(core, "build_executor_prompt", lambda *_: "")
+    monkeypatch.setattr(core, "build_verifier_prompt", lambda: "")
+    monkeypatch.setattr(core, "_call_llm", lambda *_args, **_kwargs: "test")
+    monkeypatch.setattr(core, "parse_plan", lambda _response: plan)
+    monkeypatch.setattr(core, "parse_react_step", lambda _response: react_step)
+    monkeypatch.setattr(core, "parse_verification", lambda _response: verification)
+    monkeypatch.setattr(
+        core,
+        "synthesise",
+        lambda _state: {"draft_report": "MSFT research summary", "conflicts_resolved": []},
+    )
+    monkeypatch.setattr(core, "ContextManager", _ContextManager)
+    monkeypatch.setattr(core, "get_episodic_memory", lambda: _EpisodicMemory())
+    monkeypatch.setattr(core, "MAX_RETRIES_PER_TOOL", 2)
+    monkeypatch.setattr("agent.error_handler.time.sleep", lambda _delay: None)
+    monkeypatch.setattr(core, "TOOL_DISPATCH", {
+        "vector_db_search": lambda **_params: {"results": [], "results_count": 0},
+        "web_search": primary_injector.wrap(web_search),
+        "news_sentiment": fallback_injector.wrap(news_fallback),
+    })
+
+    trial_count = 300
+    recovered_count = 0
+    fallback_count = 0
+    degraded_count = 0
+    total_failures = 0
+    total_attempts = 0
+    random_state = random.getstate()
+    try:
+        random.seed(20261116)
+        for _ in range(trial_count):
+            primary_injector.reset()
+            fallback_injector.reset()
+            monkeypatch.setattr(
+                core,
+                "_CIRCUIT_BREAKER",
+                CircuitBreaker(failure_threshold=3, reset_timeout_s=300),
+            )
+
+            state = core.run_agent("Find recent MSFT news")
+            chain_result = state["chain_results"][0]
+            recovered_count += int(chain_result.success)
+            fallback_count += int(chain_result.used_fallback)
+            degraded_count += int(chain_result.degraded)
+            assert state["final_report"]
+            assert state["total_api_calls"] <= core.MAX_TOOL_CALLS
+            if chain_result.degraded:
+                assert "[DATA UNAVAILABLE]" in state["final_report"]
+            elif chain_result.used_fallback:
+                assert "Data Availability Notes" in state["final_report"]
+
+            for attempt in chain_result.attempts:
+                total_attempts += len(attempt.attempt_log)
+                total_failures += sum(
+                    entry["status"] == "failed" for entry in attempt.attempt_log
+                )
+    finally:
+        random.setstate(random_state)
+
+    recovery_rate = recovered_count / trial_count
+    injection_rate = total_failures / total_attempts
+    assert recovery_rate >= 0.95, f"Recovery rate was {recovery_rate:.1%}"
+    assert 0.40 <= injection_rate <= 0.60, f"Injected failure rate was {injection_rate:.1%}"
+    assert fallback_count > 0
+    assert degraded_count + recovered_count == trial_count
+    print(
+        f"Full-agent failure injection: recovered={recovered_count}/{trial_count} "
+        f"({recovery_rate:.1%}), fallback={fallback_count}, degraded={degraded_count}, "
+        f"injected failures={injection_rate:.1%} over {total_attempts} physical attempts"
+    )

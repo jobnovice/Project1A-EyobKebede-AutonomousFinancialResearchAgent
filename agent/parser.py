@@ -53,6 +53,15 @@ class VerificationResult:
     raw: str = field(repr=False)
 
 
+@dataclass
+class DisambiguationResult:
+    strategy: str
+    clarifying_questions: list[str]
+    assumptions: list[dict[str, str]]
+    resolved_query: str
+    raw: str = field(repr=False)
+
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -237,5 +246,51 @@ def parse_verification(llm_response: str) -> VerificationResult:
         unsupported_claims=unsupported,
         verified_claims_count=verified_count,
         confidence_score=confidence,
+        raw=llm_response,
+    )
+
+
+def parse_disambiguation(llm_response: str) -> DisambiguationResult:
+    """Parse and validate the query disambiguator's structured response."""
+    data = _extract_json(llm_response)
+    strategy = data.get("strategy")
+    if strategy not in {"clarify", "assume"}:
+        raise ValueError("Disambiguation strategy must be 'clarify' or 'assume'.")
+
+    questions = data.get("clarifying_questions", [])
+    if (not isinstance(questions, list)
+            or any(not isinstance(question, str) or not question.strip()
+                   for question in questions)
+            or len(questions) > 2):
+        raise ValueError("Disambiguation must contain at most two non-empty questions.")
+    if strategy == "clarify" and not questions:
+        raise ValueError("Clarification strategy requires at least one question.")
+
+    raw_assumptions = data.get("assumptions", [])
+    if not isinstance(raw_assumptions, list):
+        raise ValueError("Disambiguation assumptions must be a list.")
+    assumptions: list[dict[str, str]] = []
+    for assumption in raw_assumptions:
+        if not isinstance(assumption, dict):
+            raise ValueError("Each disambiguation assumption must be an object.")
+        text = assumption.get("assumption")
+        rationale = assumption.get("rationale")
+        if not isinstance(text, str) or not text.strip():
+            raise ValueError("Each assumption must include non-empty assumption text.")
+        if not isinstance(rationale, str) or not rationale.strip():
+            raise ValueError("Each assumption must include a non-empty rationale.")
+        assumptions.append({"assumption": text.strip(), "rationale": rationale.strip()})
+
+    resolved_query = data.get("resolved_query")
+    if not isinstance(resolved_query, str) or not resolved_query.strip():
+        raise ValueError("Disambiguation must provide a non-empty resolved_query.")
+    if strategy == "assume" and not assumptions:
+        raise ValueError("Assumption strategy requires at least one documented assumption.")
+
+    return DisambiguationResult(
+        strategy=strategy,
+        clarifying_questions=[question.strip() for question in questions],
+        assumptions=assumptions,
+        resolved_query=resolved_query.strip(),
         raw=llm_response,
     )

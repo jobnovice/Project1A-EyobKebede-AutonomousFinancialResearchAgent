@@ -19,7 +19,7 @@ ARA-1 is a purpose-built agentic AI system that replicates the core workflow of 
 
 ### Where we are right now
 
-Day 9 reliability is wired into `agent/core.py`: real tool calls use retry/backoff, fallback chains, per-tool circuit breaking, call-budget accounting, and report disclosures. Next is full-agent failure injection and Challenge 6.
+Day 9 reliability deliverables and the Challenge 6 result are complete and locally validated. Reliability and Challenge 6 graph tests use failure injection or mocked LLM/tool responses; live API behavior has not been validated. Generalized query analysis and remaining edge cases are Day 10 work.
 
 ### Progress by day
 
@@ -33,8 +33,8 @@ Day 9 reliability is wired into `agent/core.py`: real tool calls use retry/backo
 | 6 | Memory: vector store, context manager, episodic memory | ✅ 39 tests in `tests/test_memory.py` |
 | 7 | Remaining tools: earnings, peer comparison, calculator, fact checker, report generator | ✅ tools are present in `TOOL_DISPATCH`; Challenges 3-4 results not recorded |
 | 8 | Synthesis: conflict resolver, narrative, engine | ✅ engine wired into `node_synthesize` |
-| 9 | Error handling | 🟡 in progress, see below |
-| 10 | Query analysis and disambiguation, Challenge 7 | ⏳ |
+| 9 | Error handling | ✅ implementation and local validation complete; live API behavior not validated |
+| 10 | General query analysis and edge cases, Challenge 7 | 🟡 Challenge 6 disambiguation path is implemented; generalized analysis and remaining Day 10 tasks are open |
 | 11+ | Evaluation dashboard, remaining challenges, stress testing, documentation (Day 14), final submission | ⏳ `evaluation/metrics.py` was built ahead of schedule |
 
 ### Day 9 breakdown
@@ -43,11 +43,11 @@ Day 9 reliability is wired into `agent/core.py`: real tool calls use retry/backo
 |-------------|--------|
 | `agent/error_handler.py`: retry with exponential backoff, `[DATA UNAVAILABLE]` degradation, failure injector | ✅ |
 | `agent/fallback_chains.py`: chain executor, parameter translation, usable-data check, disclosure notes | ✅ shared by `ToolRegistry` and `core.py` |
-| `agent/circuit_breaker.py`: per-tool closed/open/half-open states and single recovery probe | ✅ implemented and unit-tested |
+| `agent/circuit_breaker.py`: per-tool closed/open/half-open states, 5-minute recovery delay, and single probe | ✅ implemented and unit-tested |
 | `tools/tool_registry.py`: schema validation and shared retry/fallback/breaker delegation | ✅ duplicate fallback and breaker logic removed |
 | Wire error handling + fallbacks + breaker into `core.py` | ✅ retries and fallback attempts count toward the tool-call budget; outputs keep actual source attribution; report includes availability notes |
-| `results/challenge_6.md` (ambiguous query handling) | ⏳ |
-| Failure injection against the full agent | ⏳ (done against the chain executor only: at a 50% injected failure rate, retries alone recovered 89.7% of calls and retries plus fallbacks recovered 100%, over 300 seeded runs) |
+| `results/challenge_6.md` (disambiguation logic + focused banking analysis) | ✅ |
+| Failure injection through the full graph | ✅ 300 seeded runs with mocked LLM/synthesis and injected tool failures: 296/300 chains recovered (98.7%) at a 51.1% injected failure rate over 613 physical attempts; 36 used fallback and 4 degraded |
 
 ### Validation evidence
 
@@ -56,8 +56,9 @@ Day 9 reliability is wired into `agent/core.py`: real tool calls use retry/backo
 | `tests/test_memory.py` | 39 tests pass |
 | `tests/test_challenges_1_2.py` | Challenges 1-2 pass in mock mode |
 | `tests/test_day4_challenge1.py` | Day 4 validation passes |
-| Circuit breaker + fallback chains | 11 focused tests pass (`tests/test_circuit_breaker.py` and `tests/test_fallback_chains.py`), including error classification, probe timeout, and empty-probe recovery |
-| Core reliability integration | 3 focused tests pass in `tests/test_core_reliability.py` using the project `.venv` |
+| Circuit breaker + fallback chains | 12 focused tests pass (`tests/test_circuit_breaker.py` and `tests/test_fallback_chains.py`), including the spec-aligned 300-second default, error classification, probe timeout, and empty-probe recovery |
+| Core reliability integration | 4 focused tests pass in `tests/test_core_reliability.py`; includes the 300-run full-graph failure-injection experiment |
+| Challenge 6 disambiguation | 7 focused tests pass in `tests/test_disambiguation.py`; includes graph routing, mocked LLM responses, resolved-query propagation, and report disclosures |
 | Tool registry | 4 isolated registry tests pass; the 3 direct tool-implementation tests were not run because they may call external services |
 | Synthesis, evaluation metrics, error handling, fallback chains | Validated by inline runs during development (conflict resolver, narrative, engine, 26 metrics, 8 error-handler checks, 14 fallback-chain checks). Synthesis/evaluation checks are not yet saved as test files. |
 
@@ -75,7 +76,6 @@ The test files use different runners. Use the project virtual environment after 
 3. **`fact_checker` (👤):** confirm it calls `financial_data_api(..., limit=1)` (not `years=`) and returns a `verified` boolean. `vector_db_store` depends on that flag.
 4. **Live-API runs:** Challenges 1-2 have only been run with mock data.
 5. **Embedding model:** without an OpenAI key, `vector_store.py` falls back to a local 384-dimension model. Do not mix embedding models in one ChromaDB collection.
-6. **Circuit-breaker timeout mismatch:** architecture §8.3 specifies a five-minute half-open delay; current code/config defaults to 60 seconds via `CIRCUIT_BREAKER_TIMEOUT`. Resolve before treating the default as production policy.
 
 ---
 
@@ -85,7 +85,9 @@ The test files use different runners. Use the project virtual environment after 
 User Query
     │
     ▼
-analyze_query              ← heuristic today; query_analyzer + disambiguation arrive Day 10
+analyze_query              ← bank-sector ambiguity heuristic; generalized query analysis remains Day 10
+    ├── if ambiguous: disambiguate_query → memory_precheck
+    └── if clear: memory_precheck
     │
     ▼
 memory_precheck            ← vector_db_search per company; hits (>= 0.85 similarity) load into gathered_data
@@ -130,8 +132,8 @@ Project1A-EyobKebede-AutonomousFinancialResearchAgent/
 │   ├── error_handler.py               ✅ retry, backoff, degradation, failure injector
 │   ├── fallback_chains.py             ✅ executor; shared by ToolRegistry and core
 │   ├── circuit_breaker.py             ✅ per-tool circuit breaker
-│   ├── query_analyzer.py              ⏳ Day 10
-│   └── disambiguation.py              ⏳ Day 10
+│   ├── query_analyzer.py              ⏳ generalized analysis, Day 10
+│   └── disambiguation.py              ⏳ reusable module extraction; Challenge 6 path is wired in core.py
 │
 ├── tools/
 │   ├── schemas/                       ✅ 12 LLM-facing schemas, ALL_SCHEMAS, FALLBACK_CHAINS
@@ -164,7 +166,7 @@ Project1A-EyobKebede-AutonomousFinancialResearchAgent/
 │
 ├── config/                            settings and logging (Day 3)
 ├── tests/                             test_memory.py, test_challenges_1_2.py, test_day4_challenge1.py
-├── results/                           challenge_1.md, challenge_2.md (mock mode); 3-8 pending
+├── results/                           challenge_1.md, challenge_2.md (mock mode), challenge_6.md; other challenges pending
 └── docs/                              ⏳ Day 14
 ```
 
@@ -321,7 +323,7 @@ Example: `Day-09: Error handler and fallback chains - EyobKebede`
 2. **`gathered_data` stores each tool's raw output with no wrapper.** Keys are `"{tool_name}_step{step_id}"`. `web_search` and `news_sentiment` carry no ticker, so synthesis matches them to a company through their `query` text.
 3. **`metadata_filter`** (not `filter`) is the vector search filter argument, to avoid shadowing the Python builtin.
 4. **`ContextManager` is created per `run_agent` call**, never shared across sessions.
-5. **Graph order:** `analyze_query → memory_precheck → plan → execute_step`. Memory is checked before planning so the planner knows what is already cached.
+5. **Graph order:** clear queries use `analyze_query → memory_precheck`; ambiguous queries first pass through `disambiguate_query`. Both paths reach planning only after the memory precheck.
 6. **No investment recommendations.** The system prompts prohibit buy/sell/hold language. ARA-1 is an analysis tool only.
 
 ---

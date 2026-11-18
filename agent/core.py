@@ -7,6 +7,7 @@ Hybrid Plan-Execute + ReAct reasoning loop.
 
 Graph nodes:
     analyze_query     — classify query type, extract tickers
+    disambiguate_query— resolve broad or underspecified queries
     plan              — planner LLM call → structured research plan
     memory_precheck   — check vector DB before any external calls
     execute_step      — ReAct micro-loop for one plan step
@@ -16,8 +17,9 @@ Graph nodes:
     evaluate          — compute 20+ metrics (stub → Day 11)
 
 Edges:
-    analyze_query → plan
-    plan → memory_precheck → execute_step
+    analyze_query → disambiguate_query (when ambiguous) → memory_precheck
+    analyze_query → memory_precheck (when clear)
+    memory_precheck → plan → execute_step
     execute_step → execute_step  (loop while steps remain)
     execute_step → synthesize    (when all steps done)
     synthesize → verify → generate_report → evaluate → END
@@ -45,6 +47,7 @@ from agent.parser import (
     parse_plan,
     parse_react_step,
     parse_verification,
+    parse_disambiguation,
     ResearchPlan,
     ReActStep,
 )
@@ -121,6 +124,10 @@ class ResearchState(TypedDict):
     query_type: str
     companies: list[str]
     clarifications: Optional[str]
+    resolved_query: Optional[str]
+    disambiguation_strategy: Optional[str]
+    clarifying_questions: list[str]
+    assumptions: list[dict[str, str]]
 
     # Planning
     research_plan: list[dict]
@@ -197,16 +204,6 @@ def node_analyze_query(state: ResearchState) -> ResearchState:
     """
     query = state["raw_query"].lower()
 
-    # Simple query type classification
-    if any(w in query for w in ["compare", "vs", "versus", "between"]):
-        query_type = "comparative"
-    elif any(w in query for w in ["why", "how", "explain", "analyse", "analyze"]):
-        query_type = "analytical"
-    elif "?" not in query and len(query.split()) < 8:
-        query_type = "factual"
-    else:
-        query_type = "factual"
-
     # Company name → ticker mapping (handles natural language queries without tickers)
     NAME_TO_TICKER = {
         "microsoft": "MSFT", "apple": "AAPL", "google": "GOOGL",
@@ -227,14 +224,96 @@ def node_analyze_query(state: ResearchState) -> ResearchState:
                 if t not in stopwords and t not in companies]
     companies = list(dict.fromkeys(companies + explicit))
 
+    broad_banking_query = (
+        not companies
+        and any(term in query for term in ["bank", "banks", "banking"])
+        and any(term in query for term in [
+            "what's happening with", "what’s happening with",
+            "what is happening with", "what's going on with",
+            "what’s going on with", "what is going on with",
+        ])
+        and not any(term in query for term in [
+            "loan", "deposit", "capital", "margin", "earnings", "profit",
+            "regulation", "stress test", "credit", "interest rate",
+        ])
+    )
+
+    if broad_banking_query:
+        query_type = "ambiguous"
+    elif any(w in query for w in ["compare", "vs", "versus", "between"]):
+        query_type = "comparative"
+    elif any(w in query for w in ["why", "how", "explain", "analyse", "analyze"]):
+        query_type = "analytical"
+    elif "?" not in query and len(query.split()) < 8:
+        query_type = "factual"
+    else:
+        query_type = "factual"
+
     logger.info("Query analyzed: type=%s | companies=%s", query_type, companies)
 
     return {
         **state,
         "query_type": query_type,
-        "companies": companies if companies else ["UNKNOWN"],
+        "companies": companies if companies else ([] if query_type == "ambiguous" else ["UNKNOWN"]),
         "iteration_count": 0,
     }
+
+
+def node_disambiguate_query(state: ResearchState) -> ResearchState:
+    """Resolve an ambiguous query and retain questions and assumptions for reporting."""
+    user_msg = (
+        f"Original query: {state['raw_query']}\n"
+        f"Identified companies: {state.get('companies', [])}\n"
+        "No user follow-up is available in this run. If clarification is important, "
+        "include questions and a conservative provisional scope."
+    )
+
+    try:
+        response = _call_llm(build_disambiguation_prompt(), user_msg)
+        result = parse_disambiguation(response)
+        assumptions = result.assumptions
+        if result.strategy == "clarify" and not assumptions:
+            assumptions = [{
+                "assumption": "Proceed with a broad sector-level overview rather than "
+                              "selecting a country or individual bank.",
+                "rationale": "The requested clarification has not been answered, so "
+                             "the analysis should avoid unsupported geographic or "
+                             "company-specific conclusions.",
+            }]
+        logger.info(
+            "Query disambiguated: strategy=%s | assumptions=%d | questions=%d",
+            result.strategy, len(assumptions), len(result.clarifying_questions),
+        )
+        return {
+            **state,
+            "resolved_query": result.resolved_query,
+            "disambiguation_strategy": result.strategy,
+            "clarifying_questions": result.clarifying_questions,
+            "assumptions": assumptions,
+        }
+    except Exception as e:
+        logger.error("Query disambiguation failed: %s", e)
+        assumptions = [{
+            "assumption": "Limit analysis to a general banking-sector overview.",
+            "rationale": "The disambiguation step failed; no specific country, bank, "
+                         "or current event will be inferred.",
+        }]
+        return {
+            **state,
+            "resolved_query": (
+                "Provide a general banking-sector overview and clearly identify "
+                "which details cannot be established from the available sources."
+            ),
+            "disambiguation_strategy": "fallback",
+            "clarifying_questions": [
+                "Which country or region and time period do you mean?",
+                "Are you interested in a particular bank or a specific banking issue?",
+            ],
+            "assumptions": assumptions,
+            "error_log": state.get("error_log", []) + [
+                f"Query disambiguation error: {e}"
+            ],
+        }
 
 
 def node_plan(state: ResearchState) -> ResearchState:
@@ -257,8 +336,12 @@ def node_plan(state: ResearchState) -> ResearchState:
 
     user_msg = (
         f"Query: {state['raw_query']}\n"
+        f"Resolved research query: {state.get('resolved_query') or state['raw_query']}\n"
         f"Query type: {state['query_type']}\n"
         f"Companies identified: {state['companies']}\n"
+        f"Disambiguation strategy: {state.get('disambiguation_strategy') or 'not needed'}\n"
+        f"Clarifying questions: {state.get('clarifying_questions', [])}\n"
+        f"Documented assumptions: {state.get('assumptions', [])}\n"
         f"Memory precheck results: {cache_note}\n"
         f"Episodic memory (past sessions): {episodic_hint}"
     )
@@ -273,9 +356,12 @@ def node_plan(state: ResearchState) -> ResearchState:
         state["error_log"].append(f"Planning LLM error: {e}")
         steps = [{
             "step_id": 1,
-            "description": "Fallback: retrieve company profile via web search",
+            "description": "Fallback: search for context relevant to the resolved query",
             "tool": "web_search",
-            "params": {"query": state["raw_query"], "num_results": 5},
+            "params": {
+                "query": state.get("resolved_query") or state["raw_query"],
+                "num_results": 5,
+            },
             "depends_on": [],
             "fallback_if_fails": None,
             "optional": False,
@@ -306,7 +392,7 @@ def node_memory_precheck(state: ResearchState) -> ResearchState:
       5. Attaches a cache_summary to state so the planner knows what is
          already available and can skip those steps in the research plan.
     """
-    query    = state["raw_query"]
+    query = state.get("resolved_query") or state["raw_query"]
     companies = state.get("companies", [])
 
     gathered      = dict(state.get("gathered_data", {}))
@@ -481,7 +567,7 @@ def node_execute_step(state: ResearchState, mock_data: Optional[dict] = None, co
                 )
                 context = {
                     "company": company,
-                    "query": state.get("raw_query", ""),
+                    "query": state.get("resolved_query") or state.get("raw_query", ""),
                 }
                 chain_result = execute_with_fallbacks(
                     tool_name=react.tool_name,
@@ -681,6 +767,31 @@ def node_generate_report(state: ResearchState) -> ResearchState:
     if availability_notes:
         final += "\n\n" + availability_notes
 
+    assumptions = state.get("assumptions", [])
+    questions = state.get("clarifying_questions", [])
+    if assumptions or questions:
+        scope_lines = [
+            "## Query Scope and Disambiguation",
+            f"- Original query: {state.get('raw_query', '')}",
+            f"- Resolved scope: {state.get('resolved_query') or state.get('raw_query', '')}",
+            f"- Disambiguation strategy: {state.get('disambiguation_strategy') or 'not recorded'}",
+        ]
+        if questions:
+            scope_lines.append("- Clarifying questions:")
+            scope_lines.extend(f"  - {question}" for question in questions)
+            if state.get("disambiguation_strategy") in {"clarify", "fallback"}:
+                scope_lines.append(
+                    "  - These questions were unanswered in this run; conclusions "
+                    "are limited by the provisional scope below."
+                )
+        if assumptions:
+            scope_lines.append("- Assumptions:")
+            scope_lines.extend(
+                f"  - {item['assumption']} Rationale: {item['rationale']}"
+                for item in assumptions
+            )
+        final += "\n\n" + "\n".join(scope_lines)
+
     chain_results = state.get("chain_results", [])
     confidence_scores = dict(state.get("confidence_scores", {}))
     if chain_results:
@@ -783,6 +894,7 @@ def build_graph(mock_data: Optional[dict] = None, session_cm: Optional["ContextM
 
     # Register nodes
     graph.add_node("analyze_query", node_analyze_query)
+    graph.add_node("disambiguate_query", node_disambiguate_query)
     graph.add_node("plan", node_plan)
     graph.add_node("memory_precheck", node_memory_precheck)
     graph.add_node("execute_step", _execute)
@@ -794,8 +906,20 @@ def build_graph(mock_data: Optional[dict] = None, session_cm: Optional["ContextM
     # Entry point
     graph.set_entry_point("analyze_query")
 
-    # Linear edges
-    graph.add_edge("analyze_query", "memory_precheck")
+    # Resolve ambiguous scope before looking up prior research.
+    graph.add_conditional_edges(
+        "analyze_query",
+        lambda state: (
+            "disambiguate_query"
+            if state["query_type"] == "ambiguous"
+            else "memory_precheck"
+        ),
+        {
+            "disambiguate_query": "disambiguate_query",
+            "memory_precheck": "memory_precheck",
+        },
+    )
+    graph.add_edge("disambiguate_query", "memory_precheck")
     graph.add_edge("memory_precheck", "plan")
     graph.add_edge("plan", "execute_step")
 
@@ -839,6 +963,10 @@ def run_agent(query: str, mock_data: Optional[dict] = None) -> ResearchState:
         "query_type": "factual",
         "companies": [],
         "clarifications": None,
+        "resolved_query": None,
+        "disambiguation_strategy": None,
+        "clarifying_questions": [],
+        "assumptions": [],
         "research_plan": [],
         "current_step_index": 0,
         "plan_revision_count": 0,

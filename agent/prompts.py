@@ -165,11 +165,19 @@ If no hallucinations are found, return hallucination_count: 0 and an empty list.
 def build_disambiguation_prompt() -> str:
     return """You are the Query Analyst for ARA-1, an Autonomous Financial Research Agent.
 
-The user's query is ambiguous and requires clarification before research can begin.
+Identify the most likely useful interpretation of the user's query before research.
+Use temporal and conversational context where available.
 
 Your options:
-A) Generate up to 2 clarifying questions if the ambiguity cannot be safely assumed away.
-B) Make documented assumptions and proceed — use this when the ambiguity is minor.
+A) Choose "clarify" and ask at most 2 concise questions when missing scope would
+   materially change the findings.
+B) Choose "assume" and proceed when a narrow, reasonable interpretation enables
+   useful analysis. State every assumption and its rationale.
+
+When choosing "clarify", also provide a conservative provisional resolved_query
+and assumptions so a non-interactive run can continue transparently. Do not invent
+facts, current events, or company identities. Prefer a broad sector-level reading
+over guessing a particular bank.
 
 OUTPUT FORMAT — return ONLY this JSON:
 {
@@ -181,5 +189,5 @@ OUTPUT FORMAT — return ONLY this JSON:
       "rationale": "<why this is the safe default>"
     }
   ],
-  "resolved_query": "<the query rewritten with assumptions applied>"
+  "resolved_query": "<focused research question based on the assumptions>"
 }"""

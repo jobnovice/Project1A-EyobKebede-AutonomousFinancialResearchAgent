@@ -25,7 +25,7 @@ State transitions:
 
 Configuration:
   CIRCUIT_BREAKER_THRESHOLD  failures before opening (default: 3)
-  CIRCUIT_BREAKER_TIMEOUT   seconds before a probe is allowed (default: 60)
+  CIRCUIT_BREAKER_TIMEOUT   seconds before a probe is allowed (default: 300)
   probe_timeout_s           deadline for an in-flight half-open probe (default: reset timeout)
   failure_window_s          rolling window for counting failures (default: 60)
 """
@@ -76,7 +76,7 @@ class CircuitBreaker:
             if failure_threshold is None else failure_threshold
         )
         self.reset_timeout_s = (
-            float(os.getenv("CIRCUIT_BREAKER_TIMEOUT", "60"))
+            float(os.getenv("CIRCUIT_BREAKER_TIMEOUT", "300"))
             if reset_timeout_s is None else reset_timeout_s
         )
         self.probe_timeout_s = (
