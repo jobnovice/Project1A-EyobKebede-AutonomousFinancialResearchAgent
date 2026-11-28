@@ -25,12 +25,30 @@ class TestSettings:
         from config.settings import settings
         assert settings is not None
 
-    def test_defaults_present(self):
-        from config.settings import settings
-        assert settings.llm.anthropic_model == "claude-sonnet-4-5"
-        assert settings.vector_db.provider == "chroma"
-        assert settings.agent.max_iterations == 20
-        assert settings.agent.use_stubs is True   # default for dev
+    def test_defaults_present(self, monkeypatch):
+        """Code defaults apply when the overriding env vars are absent (independent of .env)."""
+        from config.settings import AgentSettings, LLMSettings, VectorDBSettings
+        for var in ("ANTHROPIC_MODEL", "VECTOR_DB_PROVIDER", "MAX_ITERATIONS", "USE_STUBS"):
+            monkeypatch.delenv(var, raising=False)
+        monkeypatch.setenv("ANTHROPIC_API_KEY", "test-key")
+
+        assert LLMSettings().anthropic_model == "claude-sonnet-4-5"
+        assert VectorDBSettings().provider == "chroma"
+        assert AgentSettings().max_iterations == 20
+        assert AgentSettings().use_stubs is True   # default for dev
+
+    def test_repr_hides_secrets(self, monkeypatch):
+        """API keys must never appear in repr (e.g. pytest assertion output, logs)."""
+        from config.settings import Settings
+        secret = "sk-secret-do-not-print-123"
+        for var in ("ANTHROPIC_API_KEY", "OPENAI_API_KEY", "GROQ_API_KEY", "DEEPSEEK_API_KEY",
+                    "GEMINI_API_KEY", "PINECONE_API_KEY", "FMP_API_KEY", "ALPHA_VANTAGE_KEY",
+                    "TAVILY_API_KEY", "SERPAPI_KEY", "NEWSAPI_KEY"):
+            monkeypatch.setenv(var, secret)
+
+        s = Settings()
+        assert s.llm.anthropic_api_key == secret   # still readable as an attribute
+        assert secret not in repr(s)
 
     def test_validate_missing_key(self, monkeypatch):
         """validate() should report missing ANTHROPIC_API_KEY."""
@@ -207,7 +225,7 @@ class TestVectorStore:
             {"ticker": "TSLA", "source_type": "10-K", "date": "2024-01-26", "verified": True},
         )
 
-        results = store.search("revenue", top_k=5, filter={"ticker": "AAPL"}, min_similarity=0.0)
+        results = store.search("revenue", top_k=5, metadata_filter={"ticker": "AAPL"}, min_similarity=0.0)
         tickers = {r.metadata["ticker"] for r in results}
         assert "TSLA" not in tickers
 

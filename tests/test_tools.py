@@ -126,17 +126,39 @@ class TestToolRegistryAndImplementations(unittest.TestCase):
         self.assertIn("eps", first_row)
 
     def test_tool_implementation_calculation_engine(self):
-        """Test Case 3: Verifies logic and keys returned by calculation_engine stub."""
-        mock_inputs = {"base_fcf": 5000.0, "growth_rate": 0.05, "wacc": 0.08}
+        """Test Case 3: DCF valuation returns a result whose steps reconcile."""
+        inputs = {
+            "free_cash_flow": 5000.0,
+            "growth_rate_yr1_5": 0.05,
+            "discount_rate": 0.08,
+            "shares_outstanding": 1000,
+        }
         result = calculation_engine(
-            calculation_type="dcf_valuation", inputs=mock_inputs, show_steps=True)
+            calculation_type="dcf_valuation", inputs=inputs, output_format="with_steps")
 
         self.assertIsInstance(result, dict)
+        self.assertIsNone(result["error"])
         self.assertEqual(result["calculation_type"], "dcf_valuation")
-        self.assertIn("intrinsic_value", result["computed_outputs"])
-        self.assertIn("safety_margin", result["computed_outputs"])
-        self.assertTrue(len(result["audit_trail"]) > 0)
-        self.assertEqual(result["execution"], "local_deterministic")
+
+        steps = result["steps"]
+        # Intrinsic value = PV(years 1-5) + PV(years 6-10) + PV(terminal value)
+        self.assertAlmostEqual(
+            steps["pv_phase1_yr1_5"] + steps["pv_phase2_yr6_10"] + steps["pv_terminal_value"],
+            result["result"],
+            places=1,
+        )
+        self.assertAlmostEqual(
+            steps["intrinsic_value_per_share"], result["result"] / 1000, places=2)
+
+    def test_calculation_engine_rejects_discount_rate_below_terminal_growth(self):
+        """A discount rate <= terminal growth makes the DCF undefined and must error."""
+        result = calculation_engine(
+            calculation_type="dcf_valuation",
+            inputs={"free_cash_flow": 5000.0, "growth_rate_yr1_5": 0.05,
+                    "discount_rate": 0.02, "terminal_growth": 0.03},
+        )
+        self.assertIsNone(result["result"])
+        self.assertIn("discount_rate", result["error"])
 
 
 if __name__ == "__main__":

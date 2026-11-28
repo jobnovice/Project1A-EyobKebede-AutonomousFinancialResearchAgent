@@ -76,8 +76,6 @@ The test files use different runners. Use the project virtual environment after 
 2. **`node_evaluate` and `node_generate_report` are still basic.** `evaluation/metrics.py` (26 metrics) and `tools/report_gen.py` are not yet connected to them.
 3. **Live-API runs:** Challenges 1-2 have only been run with mock data.
 4. **Embedding model:** without an OpenAI key, `vector_store.py` falls back to a local 384-dimension model. Do not mix embedding models in one ChromaDB collection.
-5. **Outdated tests:** three older tests fail against current interfaces and defaults: `test_tools.py` calculation_engine (`show_steps` parameter removed), `test_day3.py` vector filter (`filter` renamed to `metadata_filter`), and `test_day3.py` settings defaults (`use_stubs`).
-
 ---
 
 ## Architecture at a Glance

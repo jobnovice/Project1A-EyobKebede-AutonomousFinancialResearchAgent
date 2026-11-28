@@ -25,7 +25,7 @@ load_dotenv(Path(__file__).parent.parent / ".env")
 @dataclass(frozen=True)
 class LLMSettings:
     # Anthropic
-    anthropic_api_key: str = field(
+    anthropic_api_key: str = field(repr=False,
         default_factory=lambda: os.environ["ANTHROPIC_API_KEY"])
     anthropic_model: str = field(default_factory=lambda: os.getenv(
         "ANTHROPIC_MODEL", "claude-sonnet-4-5"))
@@ -33,20 +33,20 @@ class LLMSettings:
         os.getenv("ANTHROPIC_MAX_TOKENS", "8192")))
     anthropic_temperature: float = field(
         default_factory=lambda: float(os.getenv("ANTHROPIC_TEMPERATURE", "0.1")))
-    groq_api_key: str | None = field(
+    groq_api_key: str | None = field(repr=False,
         default_factory=lambda: os.getenv("GROQ_API_KEY"))
     groq_model: str = field(default_factory=lambda: os.getenv(
         "GROQ_MODEL", "meta-llama/llama-4-scout-17b-16e-instruct"))
-    deepseek_api_key: str | None = field(
+    deepseek_api_key: str | None = field(repr=False,
         default_factory=lambda: os.getenv("DEEPSEEK_API_KEY"))
     deepseek_model: str = field(default_factory=lambda: os.getenv(
         "DEEPSEEK_MODEL", "deepseek-chat"))
     # OpenAI (optional fallback)
-    openai_api_key: str | None = field(
+    openai_api_key: str | None = field(repr=False,
         default_factory=lambda: os.getenv("OPENAI_API_KEY"))
     openai_model: str = field(
         default_factory=lambda: os.getenv("OPENAI_MODEL", "gpt-4o"))
-    gemini_api_key: str | None = field(
+    gemini_api_key: str | None = field(repr=False,
         default_factory=lambda: os.getenv("GEMINI_API_KEY"))
     gemini_model: str = field(default_factory=lambda: os.getenv(
         "GEMINI_MODEL", "gemini-2.5-flash"))
@@ -73,7 +73,7 @@ class VectorDBSettings:
         os.getenv("MIN_SIMILARITY", "0.70")))
 
     # Pinecone (optional upgrade)
-    pinecone_api_key: str | None = field(
+    pinecone_api_key: str | None = field(repr=False,
         default_factory=lambda: os.getenv("PINECONE_API_KEY"))
     pinecone_index: str = field(
         default_factory=lambda: os.getenv("PINECONE_INDEX", "ara1"))
@@ -82,19 +82,19 @@ class VectorDBSettings:
 @dataclass(frozen=True)
 class APISettings:
     # Financial data
-    fmp_api_key: str | None = field(
+    fmp_api_key: str | None = field(repr=False,
         default_factory=lambda: os.getenv("FMP_API_KEY"))
-    alpha_vantage_key: str | None = field(
+    alpha_vantage_key: str | None = field(repr=False,
         default_factory=lambda: os.getenv("ALPHA_VANTAGE_KEY"))
 
     # Search
-    tavily_api_key: str | None = field(
+    tavily_api_key: str | None = field(repr=False,
         default_factory=lambda: os.getenv("TAVILY_API_KEY"))
-    serpapi_key: str | None = field(
+    serpapi_key: str | None = field(repr=False,
         default_factory=lambda: os.getenv("SERPAPI_KEY"))
 
     # News
-    newsapi_key: str | None = field(
+    newsapi_key: str | None = field(repr=False,
         default_factory=lambda: os.getenv("NEWSAPI_KEY"))
 
     # SEC EDGAR — no key required, but User-Agent is mandatory

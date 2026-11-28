@@ -39,6 +39,14 @@ logging.basicConfig(level=logging.WARNING, format="%(levelname)s | %(name)s | %(
 
 def _install_chromadb_stub():
     """Install an in-memory chromadb stub for unit tests."""
+    # If another test file already imported the real chromadb (directly or via
+    # memory.vector_store), drop those modules first. Otherwise the real
+    # chromadb's lazy internal imports resolve to this stub and fail, and the
+    # memory modules stay bound to the real client.
+    for name in list(sys.modules):
+        if name == "chromadb" or name.startswith(("chromadb.", "memory.")):
+            del sys.modules[name]
+
     chroma       = types.ModuleType("chromadb")
     chroma_cfg   = types.ModuleType("chromadb.config")
     chroma_utils = types.ModuleType("chromadb.utils")
