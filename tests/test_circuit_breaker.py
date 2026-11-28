@@ -12,6 +12,7 @@ class TestCircuitBreaker(unittest.TestCase):
             failure_threshold=3,
             reset_timeout_s=10,
             failure_window_s=60,
+            probe_timeout_s=10,
             clock=lambda: self.now,
         )
 
@@ -106,7 +107,7 @@ class TestCircuitBreaker(unittest.TestCase):
             breaker = CircuitBreaker()
 
         self.assertEqual(breaker.reset_timeout_s, 300.0)
-        self.assertEqual(breaker.probe_timeout_s, 300.0)
+        self.assertEqual(breaker.probe_timeout_s, 60.0)
 
     def test_error_classification_handles_http_and_invalid_params(self):
         self.assertEqual(_classify_error(TypeError("unexpected keyword argument 'foo'")), ("invalid_params", False))

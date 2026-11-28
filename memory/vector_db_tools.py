@@ -101,10 +101,17 @@ def vector_db_store(
         dict with document_id, stored flag, collection_size, error.
     """
     if not metadata.get("verified", False):
-        logger.warning(
-            "vector_db_store called with verified=False for ticker=%s — storing but flagging.",
-            metadata.get("ticker", "unknown"),
-        )
+        ticker = metadata.get("ticker", "unknown")
+        message = f"Refusing to store unverified claim for ticker={ticker}; verified=true required."
+        logger.warning(message)
+        return {
+            "document_id": None,
+            "stored": False,
+            "ticker": ticker,
+            "source_type": metadata.get("source_type"),
+            "collection_size": 0,
+            "error": message,
+        }
 
     try:
         store = get_vector_store()

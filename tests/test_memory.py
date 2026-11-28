@@ -262,13 +262,13 @@ class TestVectorDbTools(unittest.TestCase):
         self.assertTrue(search_result["cache_hit"])
         self.assertGreater(search_result["results_count"], 0)
 
-    def test_store_unverified_logs_warning(self):
-        """Storing unverified content returns stored=True but flags it."""
+    def test_store_unverified_is_rejected(self):
+        """Unverified content must not enter long-term semantic memory."""
         meta = _meta()
         meta["verified"] = False
         result = vector_db_store("Unverified claim.", metadata=meta)
-        # Should still store — just logs a warning
-        self.assertTrue(result["stored"])
+        self.assertFalse(result["stored"])
+        self.assertIn("verified=true required", result["error"])
 
     def test_search_error_key_present(self):
         """error key must always be present in return dict."""

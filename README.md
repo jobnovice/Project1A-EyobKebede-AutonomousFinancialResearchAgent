@@ -1,7 +1,7 @@
 # ARA-1: Autonomous Financial Research Agent
 ## Project1A-EyobKebede-AutonomousFinancialResearchAgent
 
-> 15-Day Agentic AI Project | **Day 9 of 15 in progress** | Version 0.9
+> 15-Day Agentic AI Project | **Day 9 of 15 complete** | Version 0.9
 
 ---
 
@@ -46,19 +46,20 @@ Day 9 reliability deliverables and the Challenge 6 result are complete and local
 | `agent/circuit_breaker.py`: per-tool closed/open/half-open states, 5-minute recovery delay, and single probe | ✅ implemented and unit-tested |
 | `tools/tool_registry.py`: schema validation and shared retry/fallback/breaker delegation | ✅ duplicate fallback and breaker logic removed |
 | Wire error handling + fallbacks + breaker into `core.py` | ✅ retries and fallback attempts count toward the tool-call budget; outputs keep actual source attribution; report includes availability notes |
-| `results/challenge_6.md` (disambiguation logic + focused banking analysis) | ✅ |
-| Failure injection through the full graph | ✅ 300 seeded runs with mocked LLM/synthesis and injected tool failures: 296/300 chains recovered (98.7%) at a 51.1% injected failure rate over 613 physical attempts; 36 used fallback and 4 degraded |
+| `results/challenge_6.md` (disambiguation logic + reference banking analysis) | ✅ local graph routing and reference analysis complete; live agent output pending |
+| Failure injection through the full graph | ✅ 300 seeded runs with mocked LLM/synthesis and injected tool failures: 296/300 chains recovered (98.7%) at a 51.1% injected failure rate over 613 physical attempts; 36 used fallback and 4 degraded. Under the test model, two independent 50%-failure chains predict about 98.4% recovery |
 
 ### Validation evidence
 
 | Suite | Result |
 |-------|--------|
-| `tests/test_memory.py` | 39 tests pass |
+| `tests/test_memory.py` | 39 tests pass, including rejection of unverified memory writes |
 | `tests/test_challenges_1_2.py` | Challenges 1-2 pass in mock mode |
 | `tests/test_day4_challenge1.py` | Day 4 validation passes |
-| Circuit breaker + fallback chains | 12 focused tests pass (`tests/test_circuit_breaker.py` and `tests/test_fallback_chains.py`), including the spec-aligned 300-second default, error classification, probe timeout, and empty-probe recovery |
+| Circuit breaker + fallback chains | 13 focused tests pass (`tests/test_circuit_breaker.py` and `tests/test_fallback_chains.py`), including the 300-second cooldown, independent 60-second probe deadline, error classification, and empty/single-attempt probe recovery |
 | Core reliability integration | 4 focused tests pass in `tests/test_core_reliability.py`; includes the 300-run full-graph failure-injection experiment |
 | Challenge 6 disambiguation | 7 focused tests pass in `tests/test_disambiguation.py`; includes graph routing, mocked LLM responses, resolved-query propagation, and report disclosures |
+| Fact checker | 2 focused tests pass in `tests/test_fact_checker.py`; contradicted claims cannot become verified |
 | Tool registry | 4 isolated registry tests pass; the 3 direct tool-implementation tests were not run because they may call external services |
 | Synthesis, evaluation metrics, error handling, fallback chains | Validated by inline runs during development (conflict resolver, narrative, engine, 26 metrics, 8 error-handler checks, 14 fallback-chain checks). Synthesis/evaluation checks are not yet saved as test files. |
 
@@ -66,16 +67,16 @@ The test files use different runners. Use the project virtual environment after 
 
 ```bash
 .venv/bin/python -m unittest tests.test_circuit_breaker tests.test_fallback_chains
-.venv/bin/python -m pytest -q tests/test_core_reliability.py
+.venv/bin/python -m pytest -q tests/test_core_reliability.py tests/test_disambiguation.py tests/test_memory.py
 ```
 
 ### Known open items
 
 1. **No automatic memory write:** the graph has no step that stores verified findings in long-term memory at session end. `vector_db_store` is only used if the plan calls it, so cross-session cache hits depend on that. Challenge 7 (memory-driven research) needs this.
 2. **`node_evaluate` and `node_generate_report` are still basic.** `evaluation/metrics.py` (26 metrics) and `tools/report_gen.py` are not yet connected to them.
-3. **`fact_checker` (👤):** confirm it calls `financial_data_api(..., limit=1)` (not `years=`) and returns a `verified` boolean. `vector_db_store` depends on that flag.
-4. **Live-API runs:** Challenges 1-2 have only been run with mock data.
-5. **Embedding model:** without an OpenAI key, `vector_store.py` falls back to a local 384-dimension model. Do not mix embedding models in one ChromaDB collection.
+3. **Live-API runs:** Challenges 1-2 have only been run with mock data.
+4. **Embedding model:** without an OpenAI key, `vector_store.py` falls back to a local 384-dimension model. Do not mix embedding models in one ChromaDB collection.
+5. **Outdated tests:** three older tests fail against current interfaces and defaults: `test_tools.py` calculation_engine (`show_steps` parameter removed), `test_day3.py` vector filter (`filter` renamed to `metadata_filter`), and `test_day3.py` settings defaults (`use_stubs`).
 
 ---
 
@@ -145,7 +146,7 @@ Project1A-EyobKebede-AutonomousFinancialResearchAgent/
 │   ├── earnings.py                    ✅ FMP transcripts
 │   ├── peer_comparison.py             ✅ FMP peers + metric matrix
 │   ├── calculator.py                  ✅ 9 calculation types, local
-│   ├── fact_checker.py                👤
+│   ├── fact_checker.py                ✅ contradicted claims and unverified memory writes blocked
 │   ├── report_gen.py                  👤
 │   └── tool_registry.py               👤
 │
@@ -191,7 +192,7 @@ Project1A-EyobKebede-AutonomousFinancialResearchAgent/
 ### Prerequisites
 
 - Python 3.11+
-- API keys: Anthropic (or Groq), Financial Modeling Prep, Tavily, NewsAPI. Optional: OpenAI (embeddings), SerpAPI and Alpha Vantage (fallbacks).
+- API keys: Anthropic, Financial Modeling Prep, Tavily, NewsAPI. Optional: OpenAI (embeddings), SerpAPI and Alpha Vantage (fallbacks).
 
 ### Installation
 
@@ -199,8 +200,8 @@ Project1A-EyobKebede-AutonomousFinancialResearchAgent/
 git clone <your-repo-url>
 cd Project1A-EyobKebede-AutonomousFinancialResearchAgent
 
-python -m venv venv
-source venv/bin/activate        # Windows: venv\Scripts\activate
+python -m venv .venv
+source .venv/bin/activate        # Windows: .venv\Scripts\activate
 
 pip install -r requirements.txt
 cp .env.example .env            # then add your keys
@@ -235,7 +236,7 @@ python tests/test_day4_challenge1.py
 | `web_search` | Tavily, SerpAPI | 4 | ✅ | ✅ |
 | `news_sentiment` | NewsAPI + local NLP | 4 | ✅ | ✅ |
 | `calculation_engine` | local | n/a | ✅ | ✅ |
-| `fact_checker` | multi-source | composite | 👤 | ✅ |
+| `fact_checker` | multi-source | composite | ✅ | ✅ |
 | `report_generator` | local template | n/a | 👤 | ✅ |
 | `vector_db_search` | ChromaDB | n/a | ✅ | ✅ |
 | `vector_db_store` | ChromaDB | n/a | ✅ | ✅ |
@@ -328,4 +329,4 @@ Example: `Day-09: Error handler and fallback chains - EyobKebede`
 
 ---
 
-*ARA-1 Autonomous Financial Research Agent | Version 0.9 (Day 9 in progress) | Author: Eyob Kebede*
+*ARA-1 Autonomous Financial Research Agent | Version 0.9 (Day 9 complete) | Author: Eyob Kebede*

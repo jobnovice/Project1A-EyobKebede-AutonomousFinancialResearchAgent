@@ -64,6 +64,7 @@ class BreakerLike(Protocol):
     def allow(self, tool_name: str) -> bool: ...
     def record_success(self, tool_name: str) -> None: ...
     def record_failure(self, tool_name: str, error_type: Optional[str] = None) -> None: ...
+    def get_state(self, tool_name: str) -> str: ...
 
 
 # ---------------------------------------------------------------------------
@@ -325,6 +326,12 @@ def execute_with_fallbacks(
             min(max_retries, remaining_calls - 1)
             if remaining_calls is not None else max_retries
         )
+        if breaker is not None:
+            try:
+                if breaker.get_state(tool) == "HALF-OPEN":
+                    tool_retries = 0
+            except AttributeError:
+                pass
         gr = with_graceful_degradation(
             tool, _raise_on_error(fn), tool_params, context, tool_retries
         )

@@ -27,7 +27,7 @@
 - **Time period:** the latest published FDIC quarter available on November 18, 2026 (Q2 2026), supplemented by the Federal Reserve's November 2026 Financial Stability Report.
 - **Meaning of "what's happening":** current industry earnings, balance-sheet trends, asset quality, funding/liquidity, and material risks; not a prediction about an individual bank.
 
-The user could narrow the scope by specifying a country, bank, period, or topic. This is a reproducible local Challenge 6 run: the LLM, tool dispatch, and graph integration tests use mocks; no paid API was called. The analysis below uses public FDIC and Federal Reserve publications, not data returned by the mocked agent run.
+The user could narrow the scope by specifying a country, bank, period, or topic. This document distinguishes the local graph validation from the authored reference analysis: the graph integration tests use mocked LLM/tool responses and no paid API was called. The 5–7 page section below is a **reference analysis based on public FDIC and Federal Reserve publications**, not an output produced by a live agent run.
 
 ---
 

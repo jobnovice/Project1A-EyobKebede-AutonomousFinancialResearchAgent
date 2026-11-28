@@ -11,10 +11,10 @@ Graph nodes:
     plan              — planner LLM call → structured research plan
     memory_precheck   — check vector DB before any external calls
     execute_step      — ReAct micro-loop for one plan step
-    synthesize        — weight sources, resolve conflicts (stub → Day 9)
+    synthesize        — weight sources, resolve conflicts
     verify            — hallucination check on draft report
-    generate_report   — format final output (stub → Day 10)
-    evaluate          — compute 20+ metrics (stub → Day 11)
+    generate_report   — format the final report
+    evaluate          — compute core and challenge metrics
 
 Edges:
     analyze_query → disambiguate_query (when ambiguous) → memory_precheck
@@ -836,7 +836,10 @@ def node_evaluate(state: ResearchState) -> ResearchState:
         "AB-5_latency_seconds": None,          # computed externally
         "FA-5_hallucination_count": state.get("hallucination_count", 0),
         "CO-2_source_types_used": len({
-            entry["tool"] for entry in tool_log if entry.get("attempt", 0) > 0
+            entry["tool"]
+            for entry in tool_log
+            if entry.get("status") == "success"
+            and entry.get("attempt", 0) > 0
         }),
         "overall_confidence": state.get("confidence_scores", {}).get("overall", None),
         "plan_steps_completed": state.get("current_step_index", 0),

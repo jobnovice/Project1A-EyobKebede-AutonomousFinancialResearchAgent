@@ -315,11 +315,15 @@ def fact_checker(
     # Run verification (LLM + numerical fallback)
     result = _verify_with_llm(claim, sources_used)
     confidence = result.get("confidence", 0.0)
-    verified = confidence >= required_confidence
+    verification_status = result.get("status", "INCONCLUSIVE")
+    verified = (
+        verification_status == "SUPPORTED"
+        and confidence >= required_confidence
+    )
 
     return {
         "claim": claim,
-        "verification_status": result.get("status", "INCONCLUSIVE"),
+        "verification_status": verification_status,
         "confidence": confidence,
         "verified": verified,
         "supporting_evidence": result.get("supporting", []),
